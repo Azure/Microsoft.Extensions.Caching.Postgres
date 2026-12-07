@@ -9,7 +9,7 @@ internal sealed class SqlQueries
 {
     private const string UpdateCacheItemFormat = """
         UPDATE {0}
-        SET expiresAtTime = CASE WHEN EXTRACT(SECOND FROM AGE(absoluteExpiration, @utcNow)) <= slidingExpirationInSeconds THEN absoluteExpiration
+        SET expiresAtTime = CASE WHEN EXTRACT(EPOCH FROM (absoluteExpiration - @utcNow)) <= slidingExpirationInSeconds THEN absoluteExpiration
         ELSE @utcNow + INTERVAL '1 second' * slidingExpirationInSeconds
         END
         WHERE id = @id

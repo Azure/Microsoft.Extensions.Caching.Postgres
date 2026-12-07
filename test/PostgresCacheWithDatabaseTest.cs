@@ -409,47 +409,78 @@ public class PostgresCacheWithDatabaseTest
             expectedExpirationTime: expectedExpirationTime);
     }
 
-    [ConditionalTheory]
-    [InlineData(8)]
-    [InlineData(50)]
-
-    public async Task SetWithSlidingExpirationAndAbsoluteExpiration_ReturnsNullValue_ForExpiredCacheItem()
+    [Theory]
+    [InlineData(5, 20)]
+    [InlineData(20, 5)]
+    [EnvironmentVariableSkipCondition(EnabledEnvVarName, "1")]
+    public async Task SetWithSlidingExpirationAndAbsoluteExpiration_ReturnsNullValue_WhenEarlierExpirationPasses(
+        int slidingExpirationSeconds, int absoluteExpirationSeconds)
     {
-
-        int accessItemAt;
-
         // Arrange
         var testClock = new FakeTimeProvider();
         var utcNow = testClock.GetUtcNow();
-        var slidingExpiration = TimeSpan.FromSeconds(5);
-        var absoluteExpiration = utcNow.Add(TimeSpan.FromSeconds(20));
+        var slidingExpiration = TimeSpan.FromSeconds(slidingExpirationSeconds);
+        var absoluteExpiration = utcNow.AddSeconds(absoluteExpirationSeconds);
         var key = Guid.NewGuid().ToString();
         var cache = GetPostgresCache(GetCacheOptions(testClock));
         var expectedValue = Encoding.UTF8.GetBytes("Hello, World!");
         await cache.SetAsync(
             key,
             expectedValue,
-            // Set both sliding and absolute expiration
             new DistributedCacheEntryOptions()
             .SetSlidingExpiration(slidingExpiration)
             .SetAbsoluteExpiration(absoluteExpiration));
 
+        Assert.Equal(expectedValue, await cache.GetAsync(key));
 
-        accessItemAt = 8;
         // Act
-        testClock.Advance(TimeSpan.FromSeconds(accessItemAt));
+        // Only the earlier expiration has passed; the other is still in the future.
+        testClock.Advance(TimeSpan.FromSeconds(8));
         var value = await cache.GetAsync(key);
 
         // Assert
         Assert.Null(value);
+    }
 
-        accessItemAt = 50;
-        // Act
-        testClock.Advance(TimeSpan.FromSeconds(accessItemAt));
-        value = await cache.GetAsync(key);
+    [Theory]
+    [InlineData(60, false)]
+    [InlineData(60, true)]
+    [InlineData(3600, false)]
+    [InlineData(3600, true)]
+    [EnvironmentVariableSkipCondition(EnabledEnvVarName, "1")]
+    public async Task SlidingExpirationWithAbsoluteExpiration_PreservesIdleTimeout_AfterGetOrRefresh(
+        int slidingExpirationSeconds, bool refresh)
+    {
+        var testClock = new FakeTimeProvider();
+        var slidingExpiration = TimeSpan.FromSeconds(slidingExpirationSeconds);
+        var absoluteExpiration = testClock.GetUtcNow().AddHours(8);
+        var key = Guid.NewGuid().ToString();
+        var cache = GetPostgresCache(GetCacheOptions(testClock));
+        var expectedValue = Encoding.UTF8.GetBytes("Hello, World!");
+        await cache.SetAsync(
+            key,
+            expectedValue,
+            new DistributedCacheEntryOptions()
+                .SetSlidingExpiration(slidingExpiration)
+                .SetAbsoluteExpiration(absoluteExpiration));
 
-        // Assert
-        Assert.Null(value);
+        testClock.Advance(TimeSpan.FromSeconds(1));
+        if (refresh)
+        {
+            await cache.RefreshAsync(key);
+        }
+        else
+        {
+            Assert.Equal(expectedValue, await cache.GetAsync(key));
+        }
+
+        var cacheItem = await GetCacheItemFromDatabaseAsync(key);
+        Assert.NotNull(cacheItem);
+        Assert.Equal(testClock.GetUtcNow().Add(slidingExpiration), cacheItem.ExpiresAtTime);
+        Assert.Equal(absoluteExpiration, cacheItem.AbsoluteExpiration);
+
+        testClock.Advance(slidingExpiration.Add(TimeSpan.FromSeconds(1)));
+        Assert.Null(await cache.GetAsync(key));
     }
 
     [ConditionalFact]
@@ -708,6 +739,19 @@ public class PostgresCacheWithDatabaseTest
             slidingExpiration,
             absoluteExpiration,
             expectedExpirationTime: absoluteExpiration);
+
+        testClock.Advance(TimeSpan.FromSeconds(4));
+        await AssertGetCacheItemFromDatabaseAsync(
+            cache,
+            key,
+            expectedValue,
+            slidingExpiration,
+            absoluteExpiration,
+            expectedExpirationTime: absoluteExpiration);
+
+        // Recent access must not keep the item alive beyond its absolute expiration.
+        testClock.Advance(TimeSpan.FromSeconds(2));
+        Assert.Null(await cache.GetAsync(key));
     }
 
     [ConditionalFact]
