@@ -27,7 +27,7 @@ internal sealed class SqlQueries
         INSERT INTO {0} (id, value, expiresAtTime, slidingExpirationInSeconds, absoluteExpiration)
         SELECT @id, @value, CASE
             WHEN slidingExpirationInSeconds IS NULL THEN absoluteExpiration::timestamp
-            ELSE utcNow + INTERVAL '1 second' * slidingExpirationInSeconds::bigint
+            ELSE LEAST(absoluteExpiration::timestamp, utcNow + INTERVAL '1 second' * slidingExpirationInSeconds::bigint)
         END, slidingExpirationInSeconds::bigint, absoluteExpiration FROM _PARAMS
         ON CONFLICT (id) DO UPDATE
         SET value = EXCLUDED.value,

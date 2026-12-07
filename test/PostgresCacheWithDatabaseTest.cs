@@ -16,21 +16,21 @@ using Xunit;
 
 namespace Microsoft.Extensions.Caching.Postgres;
 
-public class PostgresCacheWithDatabaseTest
+public class PostgresCacheWithDatabaseTest : IAsyncLifetime
 {
-    // These tests are disabled by default. To run them, run the "run-db-tests.ps1" script
+    // Set PGCACHETESTS_ENABLED=1 to run these tests against the configured database.
 
     private const string ConnectionStringKey = "ConnectionString";
     private const string SchemaNameKey = "SchemaName";
     private const string TableNameKey = "TableName";
     private const string UseWALKey = "UseWAL";
     private const string CreateIfNotExistsKey = "CreateIfNotExists";
-    private const string EnabledEnvVarName = "PGCACHETESTS_ENABLED";
     private readonly string _tableName;
     private readonly string _schemaName;
     private readonly string _connectionString;
     private readonly bool _useWAL;
     private readonly bool _createIfNotExists;
+    private readonly List<PostgresCache> _caches = new List<PostgresCache>();
 
     public PostgresCacheWithDatabaseTest()
     {
@@ -61,8 +61,17 @@ public class PostgresCacheWithDatabaseTest
         _createIfNotExists = Convert.ToBoolean(configuration[CreateIfNotExistsKey]);
     }
 
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public async Task DisposeAsync()
+    {
+        foreach (var cache in _caches)
+        {
+            await cache.DisposeAsync();
+        }
+    }
+
     [ConditionalFact]
-    [EnvironmentVariableSkipCondition(EnabledEnvVarName, "1")]
     public async Task ReturnsNullValue_ForNonExistingCacheItem()
     {
         // Arrange
@@ -76,7 +85,6 @@ public class PostgresCacheWithDatabaseTest
     }
 
     [ConditionalFact]
-    [EnvironmentVariableSkipCondition(EnabledEnvVarName, "1")]
     public async Task SetWithAbsoluteExpirationSetInThePast_Throws()
     {
         // Arrange
@@ -97,7 +105,6 @@ public class PostgresCacheWithDatabaseTest
     }
 
     [ConditionalFact]
-    [EnvironmentVariableSkipCondition(EnabledEnvVarName, "1")]
     public async Task SetCacheItem_SucceedsFor_KeyEqualToMaximumSize()
     {
         // Arrange
@@ -125,7 +132,6 @@ public class PostgresCacheWithDatabaseTest
     }
 
     [ConditionalFact]
-    [EnvironmentVariableSkipCondition(EnabledEnvVarName, "1")]
     public async Task SetCacheItem_SucceedsFor_NullAbsoluteAndSlidingExpirationTimes()
     {
         // Arrange
@@ -165,7 +171,6 @@ public class PostgresCacheWithDatabaseTest
     }
 
     [ConditionalFact]
-    [EnvironmentVariableSkipCondition(EnabledEnvVarName, "1")]
     public async Task UpdatedDefaultSlidingExpiration_SetCacheItem_SucceedsFor_NullAbsoluteAndSlidingExpirationTimes()
     {
         // Arrange
@@ -206,7 +211,6 @@ public class PostgresCacheWithDatabaseTest
     }
 
     [ConditionalFact]
-    [EnvironmentVariableSkipCondition(EnabledEnvVarName, "1")]
     public async Task SetCacheItem_FailsFor_KeyGreaterThanMaximumSize()
     {
         // Arrange
@@ -314,28 +318,23 @@ public class PostgresCacheWithDatabaseTest
         }
     */
 
-    // Arrange
     [ConditionalTheory]
     [InlineData(10, 11)]
     [InlineData(10, 30)]
-
-    public async Task SetWithSlidingExpiration_ReturnsNullValue_ForExpiredCacheItem()
+    public async Task SetWithSlidingExpiration_ReturnsNullValue_ForExpiredCacheItem(
+        int slidingExpirationWindow, int accessItemAt)
     {
-        int slidingExpirationWindow, accessItemAt;
         // Arrange
         var testClock = new FakeTimeProvider();
         var key = Guid.NewGuid().ToString();
         var cache = GetPostgresCache(GetCacheOptions(testClock));
-
-        slidingExpirationWindow = 10; accessItemAt = 11;
 
         await cache.SetAsync(
             key,
             Encoding.UTF8.GetBytes("Hello, World!"),
             new DistributedCacheEntryOptions().SetSlidingExpiration(TimeSpan.FromSeconds(slidingExpirationWindow)));
 
-        // set the clock's UtcNow far in future
-        testClock.Add(TimeSpan.FromHours(accessItemAt));
+        testClock.Advance(TimeSpan.FromSeconds(accessItemAt));
 
         // Act
         var value = await cache.GetAsync(key);
@@ -343,30 +342,14 @@ public class PostgresCacheWithDatabaseTest
         // Assert
         Assert.Null(value);
 
-        slidingExpirationWindow = 10; accessItemAt = 30;
-
-        await cache.SetAsync(
-            key,
-            Encoding.UTF8.GetBytes("Hello, World!"),
-            new DistributedCacheEntryOptions().SetSlidingExpiration(TimeSpan.FromSeconds(slidingExpirationWindow)));
-
-        // set the clock's UtcNow far in future
-        testClock.Add(TimeSpan.FromHours(accessItemAt));
-
-        // Act
-        value = await cache.GetAsync(key);
-
-        // Assert
-        Assert.Null(value);
     }
 
     [ConditionalTheory]
     [InlineData(5, 15)]
     [InlineData(10, 20)]
 
-    public async Task SetWithSlidingExpiration_ExtendsExpirationTime()
+    public async Task SetWithSlidingExpiration_ExtendsExpirationTime(int accessItemAt, int expected)
     {
-        int accessItemAt, expected;
         // Arrange
         var testClock = new FakeTimeProvider();
         var slidingExpirationWindow = TimeSpan.FromSeconds(10);
@@ -374,7 +357,6 @@ public class PostgresCacheWithDatabaseTest
         var cache = GetPostgresCache(GetCacheOptions(testClock));
         var expectedValue = Encoding.UTF8.GetBytes("Hello, World!");
 
-        accessItemAt = 5; expected = 15;
         var expectedExpirationTime = testClock.GetUtcNow().AddSeconds(expected);
         await cache.SetAsync(
             key,
@@ -391,28 +373,152 @@ public class PostgresCacheWithDatabaseTest
             absoluteExpiration: null,
             expectedExpirationTime: expectedExpirationTime);
 
-        accessItemAt = 10; expected = 20;
-        expectedExpirationTime = testClock.GetUtcNow().AddSeconds(expected);
-        await cache.SetAsync(
-            key,
-            expectedValue,
-            new DistributedCacheEntryOptions().SetSlidingExpiration(slidingExpirationWindow));
-
-        testClock.Add(TimeSpan.FromSeconds(accessItemAt));
-        // Act
-        await AssertGetCacheItemFromDatabaseAsync(
-            cache,
-            key,
-            expectedValue,
-            slidingExpirationWindow,
-            absoluteExpiration: null,
-            expectedExpirationTime: expectedExpirationTime);
     }
 
-    [Theory]
+    [ConditionalTheory]
     [InlineData(5, 20)]
     [InlineData(20, 5)]
-    [EnvironmentVariableSkipCondition(EnabledEnvVarName, "1")]
+    [InlineData(5, 5)]
+    public async Task SetWithSlidingAndAbsoluteExpiration_StoresEarlierDeadline_BeforeAnyRead(
+        int slidingExpirationSeconds, int absoluteExpirationSeconds)
+    {
+        var testClock = new FakeTimeProvider();
+        var key = Guid.NewGuid().ToString();
+        var cache = GetPostgresCache(GetCacheOptions(testClock));
+        var expectedValue = Encoding.UTF8.GetBytes("Hello, World!");
+        var options = new DistributedCacheEntryOptions()
+            .SetSlidingExpiration(TimeSpan.FromSeconds(slidingExpirationSeconds))
+            .SetAbsoluteExpiration(TimeSpan.FromSeconds(absoluteExpirationSeconds));
+
+        for (var write = 0; write < 2; write++)
+        {
+            await cache.SetAsync(key, expectedValue, options);
+
+            var cacheItem = await GetCacheItemFromDatabaseAsync(key);
+            Assert.NotNull(cacheItem);
+            Assert.Equal(
+                testClock.GetUtcNow().AddSeconds(Math.Min(slidingExpirationSeconds, absoluteExpirationSeconds)),
+                cacheItem.ExpiresAtTime);
+            Assert.Equal(testClock.GetUtcNow().AddSeconds(absoluteExpirationSeconds), cacheItem.AbsoluteExpiration);
+
+            testClock.Advance(TimeSpan.FromSeconds(1));
+        }
+    }
+
+    [ConditionalTheory]
+    [InlineData(10, null, 9, 19)]
+    [InlineData(10, null, 10, 20)]
+    [InlineData(10, null, 11, null)]
+    [InlineData(null, 10, 9, 10)]
+    [InlineData(null, 10, 10, 10)]
+    [InlineData(null, 10, 11, null)]
+    [InlineData(10, 10, 9, 10)]
+    [InlineData(10, 10, 10, 10)]
+    [InlineData(10, 10, 11, null)]
+    public async Task Get_RespectsInclusiveExpirationBoundary(
+        int? slidingExpirationSeconds, int? absoluteExpirationSeconds, int accessAtSeconds,
+        int? expectedExpirationSeconds)
+    {
+        var testClock = new FakeTimeProvider();
+        var utcNow = testClock.GetUtcNow();
+        var key = Guid.NewGuid().ToString();
+        var cache = GetPostgresCache(GetCacheOptions(testClock));
+        var expectedValue = Encoding.UTF8.GetBytes("Hello, World!");
+        var options = new DistributedCacheEntryOptions();
+        if (slidingExpirationSeconds.HasValue)
+        {
+            options.SetSlidingExpiration(TimeSpan.FromSeconds(slidingExpirationSeconds.Value));
+        }
+        if (absoluteExpirationSeconds.HasValue)
+        {
+            options.SetAbsoluteExpiration(utcNow.AddSeconds(absoluteExpirationSeconds.Value));
+        }
+        await cache.SetAsync(key, expectedValue, options);
+
+        testClock.Advance(TimeSpan.FromSeconds(accessAtSeconds));
+        var value = await cache.GetAsync(key);
+
+        if (expectedExpirationSeconds.HasValue)
+        {
+            Assert.Equal(expectedValue, value);
+            var cacheItem = await GetCacheItemFromDatabaseAsync(key);
+            Assert.NotNull(cacheItem);
+            Assert.Equal(utcNow.AddSeconds(expectedExpirationSeconds.Value), cacheItem.ExpiresAtTime);
+        }
+        else
+        {
+            Assert.Null(value);
+        }
+    }
+
+    [ConditionalTheory]
+    [InlineData(9, 19)]
+    [InlineData(10, 20)]
+    [InlineData(11, 10)]
+    public async Task Refresh_RespectsInclusiveSlidingExpirationBoundary(
+        int refreshAtSeconds, int expectedExpirationSeconds)
+    {
+        var testClock = new FakeTimeProvider();
+        var utcNow = testClock.GetUtcNow();
+        var key = Guid.NewGuid().ToString();
+        var cache = GetPostgresCache(GetCacheOptions(testClock));
+        var expectedValue = Encoding.UTF8.GetBytes("Hello, World!");
+        await cache.SetAsync(
+            key, expectedValue,
+            new DistributedCacheEntryOptions().SetSlidingExpiration(TimeSpan.FromSeconds(10)));
+
+        testClock.Advance(TimeSpan.FromSeconds(refreshAtSeconds));
+        await cache.RefreshAsync(key);
+
+        var cacheItem = await GetCacheItemFromDatabaseAsync(key);
+        Assert.NotNull(cacheItem);
+        Assert.Equal(utcNow.AddSeconds(expectedExpirationSeconds), cacheItem.ExpiresAtTime);
+        Assert.Equal(refreshAtSeconds <= 10 ? expectedValue : null, await cache.GetAsync(key));
+    }
+
+    [ConditionalTheory]
+    [InlineData(5, null, false)]
+    [InlineData(5, null, true)]
+    [InlineData(5, 20, false)]
+    [InlineData(5, 20, true)]
+    [InlineData(20, 5, false)]
+    [InlineData(20, 5, true)]
+    public async Task GetOrRefresh_DoesNotReviveExpiredItem(
+        int slidingExpirationSeconds, int? absoluteExpirationSeconds, bool refresh)
+    {
+        var testClock = new FakeTimeProvider();
+        var utcNow = testClock.GetUtcNow();
+        var key = Guid.NewGuid().ToString();
+        var cache = GetPostgresCache(GetCacheOptions(testClock));
+        var options = new DistributedCacheEntryOptions()
+            .SetSlidingExpiration(TimeSpan.FromSeconds(slidingExpirationSeconds));
+        if (absoluteExpirationSeconds.HasValue)
+        {
+            options.SetAbsoluteExpiration(utcNow.AddSeconds(absoluteExpirationSeconds.Value));
+        }
+        await cache.SetAsync(key, Encoding.UTF8.GetBytes("Hello, World!"), options);
+
+        var originalItem = await GetCacheItemFromDatabaseAsync(key);
+        Assert.NotNull(originalItem);
+        testClock.Advance(TimeSpan.FromSeconds(6));
+        if (refresh)
+        {
+            await cache.RefreshAsync(key);
+        }
+        else
+        {
+            Assert.Null(await cache.GetAsync(key));
+        }
+
+        Assert.Null(await cache.GetAsync(key));
+        var expiredItem = await GetCacheItemFromDatabaseAsync(key);
+        Assert.NotNull(expiredItem);
+        Assert.Equal(originalItem.ExpiresAtTime, expiredItem.ExpiresAtTime);
+    }
+
+    [ConditionalTheory]
+    [InlineData(5, 20)]
+    [InlineData(20, 5)]
     public async Task SetWithSlidingExpirationAndAbsoluteExpiration_ReturnsNullValue_WhenEarlierExpirationPasses(
         int slidingExpirationSeconds, int absoluteExpirationSeconds)
     {
@@ -442,12 +548,11 @@ public class PostgresCacheWithDatabaseTest
         Assert.Null(value);
     }
 
-    [Theory]
+    [ConditionalTheory]
     [InlineData(60, false)]
     [InlineData(60, true)]
     [InlineData(3600, false)]
     [InlineData(3600, true)]
-    [EnvironmentVariableSkipCondition(EnabledEnvVarName, "1")]
     public async Task SlidingExpirationWithAbsoluteExpiration_PreservesIdleTimeout_AfterGetOrRefresh(
         int slidingExpirationSeconds, bool refresh)
     {
@@ -484,7 +589,6 @@ public class PostgresCacheWithDatabaseTest
     }
 
     [ConditionalFact]
-    [EnvironmentVariableSkipCondition(EnabledEnvVarName, "1")]
     public async Task SetWithAbsoluteExpirationRelativeToNow_ReturnsNullValue_ForExpiredCacheItem()
     {
         // Arrange
@@ -507,7 +611,6 @@ public class PostgresCacheWithDatabaseTest
     }
 
     [ConditionalFact]
-    [EnvironmentVariableSkipCondition(EnabledEnvVarName, "1")]
     public async Task SetWithAbsoluteExpiration_ReturnsNullValue_ForExpiredCacheItem()
     {
         // Arrange
@@ -531,7 +634,6 @@ public class PostgresCacheWithDatabaseTest
     }
 
     [ConditionalFact]
-    [EnvironmentVariableSkipCondition(EnabledEnvVarName, "1")]
     public async Task DoesNotThrowException_WhenOnlyAbsoluteExpirationSupplied_AbsoluteExpirationRelativeToNow()
     {
         // Arrange
@@ -559,7 +661,6 @@ public class PostgresCacheWithDatabaseTest
     }
 
     [ConditionalFact]
-    [EnvironmentVariableSkipCondition(EnabledEnvVarName, "1")]
     public async Task DoesNotThrowException_WhenOnlyAbsoluteExpirationSupplied_AbsoluteExpiration()
     {
         // Arrange
@@ -587,7 +688,6 @@ public class PostgresCacheWithDatabaseTest
     }
 
     [ConditionalFact]
-    [EnvironmentVariableSkipCondition(EnabledEnvVarName, "1")]
     public async Task SetCacheItem_UpdatesAbsoluteExpirationTime()
     {
         // Arrange
@@ -627,7 +727,6 @@ public class PostgresCacheWithDatabaseTest
     }
 
     [ConditionalFact]
-    [EnvironmentVariableSkipCondition(EnabledEnvVarName, "1")]
     public async Task SetCacheItem_WithValueLargerThan_DefaultColumnWidth()
     {
         // Arrange
@@ -655,7 +754,6 @@ public class PostgresCacheWithDatabaseTest
     }
 
     [ConditionalFact]
-    [EnvironmentVariableSkipCondition(EnabledEnvVarName, "1")]
     public async Task ExtendsExpirationTime_ForSlidingExpiration()
     {
         // Arrange
@@ -685,7 +783,6 @@ public class PostgresCacheWithDatabaseTest
     }
 
     [ConditionalFact]
-    [EnvironmentVariableSkipCondition(EnabledEnvVarName, "1")]
     public async Task GetItem_SlidingExpirationDoesNot_ExceedAbsoluteExpirationIfSet()
     {
         // Arrange
@@ -755,7 +852,6 @@ public class PostgresCacheWithDatabaseTest
     }
 
     [ConditionalFact]
-    [EnvironmentVariableSkipCondition(EnabledEnvVarName, "1")]
     public async Task DoestNotExtendsExpirationTime_ForAbsoluteExpiration()
     {
         // Arrange
@@ -785,7 +881,6 @@ public class PostgresCacheWithDatabaseTest
     }
 
     [ConditionalFact]
-    [EnvironmentVariableSkipCondition(EnabledEnvVarName, "1")]
     public async Task RefreshItem_ExtendsExpirationTime_ForSlidingExpiration()
     {
         // Arrange
@@ -815,7 +910,6 @@ public class PostgresCacheWithDatabaseTest
     }
 
     [ConditionalFact]
-    [EnvironmentVariableSkipCondition(EnabledEnvVarName, "1")]
     public async Task GetCacheItem_IsCaseSensitive()
     {
         // Arrange
@@ -834,7 +928,6 @@ public class PostgresCacheWithDatabaseTest
     }
 
     [ConditionalFact]
-    [EnvironmentVariableSkipCondition(EnabledEnvVarName, "1")]
     public async Task GetCacheItem_DoesNotTrimTrailingSpaces()
     {
         // Arrange
@@ -855,7 +948,6 @@ public class PostgresCacheWithDatabaseTest
     }
 
     [ConditionalFact]
-    [EnvironmentVariableSkipCondition(EnabledEnvVarName, "1")]
     public async Task DeletesCacheItem_OnExplicitlyCalled()
     {
         // Arrange
@@ -875,12 +967,11 @@ public class PostgresCacheWithDatabaseTest
     }
 
     [ConditionalFact]
-    [EnvironmentVariableSkipCondition(EnabledEnvVarName, "1")]
     public async Task GetOrCreateAsync_CreatesAndStoresValue_WhenMissing()
     {
         // Arrange
         var key = Guid.NewGuid().ToString();
-        var cache = new PostgresCache(GetCacheOptions());
+        await using var cache = new PostgresCache(GetCacheOptions());
         var expectedValue = Encoding.UTF8.GetBytes("Created value");
         var factoryCalls = 0;
 
@@ -904,12 +995,11 @@ public class PostgresCacheWithDatabaseTest
     }
 
     [ConditionalFact]
-    [EnvironmentVariableSkipCondition(EnabledEnvVarName, "1")]
     public async Task GetOrCreateAsync_ReturnsExistingValue_WithoutInvokingFactory()
     {
         // Arrange
         var key = Guid.NewGuid().ToString();
-        var cache = new PostgresCache(GetCacheOptions());
+        await using var cache = new PostgresCache(GetCacheOptions());
         var existingValue = Encoding.UTF8.GetBytes("Existing value");
         await cache.SetAsync(
             key,
@@ -927,12 +1017,11 @@ public class PostgresCacheWithDatabaseTest
     }
 
     [ConditionalFact]
-    [EnvironmentVariableSkipCondition(EnabledEnvVarName, "1")]
     public async Task GetOrCreateAsync_ConcurrentCalls_InvokeFactoryOncePerKey()
     {
         // Arrange
         var key = Guid.NewGuid().ToString();
-        var cache = new PostgresCache(GetCacheOptions());
+        await using var cache = new PostgresCache(GetCacheOptions());
         var expectedValue = Encoding.UTF8.GetBytes("Concurrent value");
         var factoryCalls = 0;
 
@@ -964,7 +1053,6 @@ public class PostgresCacheWithDatabaseTest
     }
 
     [ConditionalFact]
-    [EnvironmentVariableSkipCondition(EnabledEnvVarName, "1")]
     public async Task GetOrCreateCacheItemWithAdvisoryLockAsync_CreatesValue_WhenMissing()
     {
         // Arrange
@@ -987,7 +1075,6 @@ public class PostgresCacheWithDatabaseTest
     }
 
     [ConditionalFact]
-    [EnvironmentVariableSkipCondition(EnabledEnvVarName, "1")]
     public async Task GetOrCreateCacheItemWithAdvisoryLockAsync_ConcurrentCalls_InvokeFactoryOnce()
     {
         // Arrange
@@ -1031,7 +1118,9 @@ public class PostgresCacheWithDatabaseTest
             options = GetCacheOptions();
         }
 
-        return new PostgresCache(options);
+        var cache = new PostgresCache(options);
+        _caches.Add(cache);
+        return cache;
     }
 
     private DatabaseOperations CreateDatabaseOperations(TimeProvider timeProvider = null)
@@ -1121,22 +1210,23 @@ public class PostgresCacheWithDatabaseTest
     }
 }
 
-internal class ConditionalTheoryAttribute : ConditionalFactAttribute
+internal class ConditionalTheoryAttribute : TheoryAttribute
 {
+    public ConditionalTheoryAttribute()
+    {
+        Skip = ConditionalFactAttribute.DatabaseSkipReason;
+    }
 }
 
 internal class ConditionalFactAttribute : FactAttribute
 {
-}
+    internal static string DatabaseSkipReason =>
+        Environment.GetEnvironmentVariable("PGCACHETESTS_ENABLED") == "1"
+            ? null
+            : "Set PGCACHETESTS_ENABLED=1 to run PostgreSQL database tests.";
 
-internal class EnvironmentVariableSkipConditionAttribute : Attribute
-{
-    private string enabledEnvVarName;
-    private string v;
-
-    public EnvironmentVariableSkipConditionAttribute(string enabledEnvVarName, string v)
+    public ConditionalFactAttribute()
     {
-        this.enabledEnvVarName = enabledEnvVarName;
-        this.v = v;
+        Skip = DatabaseSkipReason;
     }
 }
