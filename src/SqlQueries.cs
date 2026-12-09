@@ -9,7 +9,7 @@ internal sealed class SqlQueries
 {
     private const string UpdateCacheItemFormat = """
         UPDATE {0}
-        SET expiresAtTime = CASE WHEN EXTRACT(SECOND FROM AGE(absoluteExpiration, @utcNow)) <= slidingExpirationInSeconds THEN absoluteExpiration
+        SET expiresAtTime = CASE WHEN EXTRACT(EPOCH FROM (absoluteExpiration - @utcNow)) <= slidingExpirationInSeconds THEN absoluteExpiration
         ELSE @utcNow + INTERVAL '1 second' * slidingExpirationInSeconds
         END
         WHERE id = @id
@@ -27,7 +27,7 @@ internal sealed class SqlQueries
         INSERT INTO {0} (id, value, expiresAtTime, slidingExpirationInSeconds, absoluteExpiration)
         SELECT @id, @value, CASE
             WHEN slidingExpirationInSeconds IS NULL THEN absoluteExpiration::timestamp
-            ELSE utcNow + INTERVAL '1 second' * slidingExpirationInSeconds::bigint
+            ELSE LEAST(absoluteExpiration::timestamp, utcNow + INTERVAL '1 second' * slidingExpirationInSeconds::bigint)
         END, slidingExpirationInSeconds::bigint, absoluteExpiration FROM _PARAMS
         ON CONFLICT (id) DO UPDATE
         SET value = EXCLUDED.value,
