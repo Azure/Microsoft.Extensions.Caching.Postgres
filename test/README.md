@@ -12,6 +12,10 @@ Configure `ConnectionString`, `SchemaName`, and `TableName` in `config.json` for
 
 From the repository root, run the tests using an installed target runtime:
 
+Tests target .NET 6, 8, 9, 10, and 11, and .NET Framework 4.8.1. Use the .NET 11 SDK to build; select the runtime with `--framework` (for example, `net11.0`).
+
+The .NET 6 target uses Microsoft.NET.Test.Sdk 17.13.0 and xunit.runner.visualstudio 3.0.2 because newer releases no longer provide a compatible testhost/adapter. Other targets use the current releases. Running .NET 6 tests requires the .NET 6 runtime; the .NET 11 SDK alone is not sufficient.
+
 ```powershell
 $env:PGCACHETESTS_ENABLED = "1"
 try {

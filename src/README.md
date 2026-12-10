@@ -2,6 +2,8 @@
 
 A distributed cache implementation using PostgreSQL for .NET applications.
 
+Version 1.2.3 targets .NET 6, 8, 9, 10, and 11, .NET Standard 2.0 and 2.1, and .NET Framework 4.8.1.
+
 ## Installation
 
 Install the NuGet package:

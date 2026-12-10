@@ -2,12 +2,27 @@
 
 A distributed cache implementation using PostgreSQL for .NET applications.
 
+Version 1.2.3 targets .NET 6, 8, 9, 10, and 11, .NET Standard 2.0 and 2.1, and .NET Framework 4.8.1. Building the solution requires the .NET 11 SDK.
+
+Package versions vary by target framework to preserve compatibility. Npgsql uses 11.x for .NET 10/11, 10.x for .NET 8/9, and 8.x for older targets. Microsoft.Extensions uses the 10.x maintenance line for .NET 8/9. Samples similarly retain compatible Swagger, Aspire, and OpenTelemetry versions for .NET 9. These references can appear outdated when compared with the newest major releases.
+
 ## Installation
 
 Install the NuGet package:
 ```powershell
 dotnet add package Microsoft.Extensions.Caching.Postgres
 ```
+
+## Building the package with Docker
+
+From the repository root, run:
+
+```powershell
+docker build --output .\artifacts .
+```
+
+This compiles only the library for all supported target frameworks and exports the NuGet package to `artifacts`. It does not build or run the samples and does not produce a runnable application image.
+
 ## Configuration
 
 ### 1. Configure appsettings.json
