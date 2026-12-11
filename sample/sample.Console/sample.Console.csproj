@@ -2,11 +2,15 @@
 
 	<PropertyGroup>
 		<OutputType>Exe</OutputType>
-		<TargetFrameworks>net9.0;net10.0</TargetFrameworks>
+		<TargetFrameworks>net9.0;net10.0;net11.0</TargetFrameworks>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
 		<PublishAot>False</PublishAot>
 		<InvariantGlobalization>true</InvariantGlobalization>
+		<MicrosoftExtensionsPackageVersion>11.0.1</MicrosoftExtensionsPackageVersion>
+		<HybridCachePackageVersion>11.1.0</HybridCachePackageVersion>
+		<MicrosoftExtensionsPackageVersion Condition="'$(TargetFramework)' == 'net9.0'">10.0.16</MicrosoftExtensionsPackageVersion>
+		<HybridCachePackageVersion Condition="'$(TargetFramework)' == 'net9.0'">10.11.1</HybridCachePackageVersion>
 	</PropertyGroup>
 
 	<ItemGroup>
@@ -20,13 +24,15 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<PackageReference Include="Microsoft.Extensions.Caching.Hybrid" Version="10.4.0" />
-		<PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.5" />
-		<PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.5" />
-		<PackageReference Include="Microsoft.Extensions.Logging.Console" Version="10.0.5" />
-		<PackageReference Include="Npgsql" Version="10.0.2" />
-		<PackageReference Include="Azure.Core" Version="1.51.1" />
-		<PackageReference Include="Azure.Identity" Version="1.19.0" />
+		<PackageReference Include="Microsoft.Extensions.Caching.Hybrid" Version="$(HybridCachePackageVersion)" />
+		<PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="$(MicrosoftExtensionsPackageVersion)" />
+		<PackageReference Include="Microsoft.Extensions.Hosting" Version="$(MicrosoftExtensionsPackageVersion)" />
+		<PackageReference Include="Microsoft.Extensions.Logging.Console" Version="$(MicrosoftExtensionsPackageVersion)" />
+		<PackageReference Include="Npgsql" Version="10.0.4" Condition="'$(TargetFramework)' == 'net9.0'" />
+		<PackageReference Include="Npgsql" Version="11.0.0" Condition="'$(TargetFramework)' != 'net9.0'" />
+		<PackageReference Include="Azure.Core" Version="1.65.0" />
+		<PackageReference Include="Azure.Identity" Version="1.21.0" />
+		<PackageReference Include="System.Text.Json" Version="$(MicrosoftExtensionsPackageVersion)" />
 	</ItemGroup>
 
   <ItemGroup>

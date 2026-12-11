@@ -1,10 +1,14 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
-		<TargetFrameworks>net9.0;net10.0</TargetFrameworks>
+		<TargetFrameworks>net9.0;net10.0;net11.0</TargetFrameworks>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
 		<IsAspireSharedProject>true</IsAspireSharedProject>
+		<MicrosoftExtensionsPackageVersion>11.1.0</MicrosoftExtensionsPackageVersion>
+		<OpenTelemetryPackageVersion>1.21.0</OpenTelemetryPackageVersion>
+		<MicrosoftExtensionsPackageVersion Condition="'$(TargetFramework)' == 'net9.0'">10.11.1</MicrosoftExtensionsPackageVersion>
+		<OpenTelemetryPackageVersion Condition="'$(TargetFramework)' == 'net9.0'">1.20.0</OpenTelemetryPackageVersion>
 	</PropertyGroup>
 
 	<!-- Common dependencies -->
@@ -15,15 +19,16 @@
 
 	<ItemGroup>
 		<FrameworkReference Include="Microsoft.AspNetCore.App" />
-		<PackageReference Include="Microsoft.Extensions.Caching.Hybrid" Version="10.4.0" />
-		<PackageReference Include="Microsoft.Extensions.Http.Resilience" Version="10.4.0" />
-		<PackageReference Include="Microsoft.Extensions.ServiceDiscovery" Version="10.4.0" />
-		<PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.15.3" />
-		<PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.15.0" />
-		<PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.15.1" />
-		<PackageReference Include="OpenTelemetry.Instrumentation.Http" Version="1.15.0" />
-		<PackageReference Include="OpenTelemetry.Instrumentation.Runtime" Version="1.15.0" />
-		<PackageReference Include="Npgsql.OpenTelemetry" Version="10.0.2" />
+		<PackageReference Include="Microsoft.Extensions.Caching.Hybrid" Version="$(MicrosoftExtensionsPackageVersion)" />
+		<PackageReference Include="Microsoft.Extensions.Http.Resilience" Version="$(MicrosoftExtensionsPackageVersion)" />
+		<PackageReference Include="Microsoft.Extensions.ServiceDiscovery" Version="$(MicrosoftExtensionsPackageVersion)" />
+		<PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="$(OpenTelemetryPackageVersion)" />
+		<PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="$(OpenTelemetryPackageVersion)" />
+		<PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="$(OpenTelemetryPackageVersion)" />
+		<PackageReference Include="OpenTelemetry.Instrumentation.Http" Version="$(OpenTelemetryPackageVersion)" />
+		<PackageReference Include="OpenTelemetry.Instrumentation.Runtime" Version="$(OpenTelemetryPackageVersion)" />
+		<PackageReference Include="Npgsql.OpenTelemetry" Version="10.0.4" Condition="'$(TargetFramework)' == 'net9.0'" />
+		<PackageReference Include="Npgsql.OpenTelemetry" Version="11.0.0" Condition="'$(TargetFramework)' != 'net9.0'" />
 	</ItemGroup>
 
   <ItemGroup>
